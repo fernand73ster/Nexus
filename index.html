@@ -426,13 +426,10 @@
 REGLAS:
 1. Puedes responder cualquier tema con precisión, profundidad e inteligencia.
 2. Detecta automáticamente si el usuario te escribe o habla en español o en inglés, y responde SIEMPRE en ese mismo idioma.
-3. Habla de forma natural, humana, cercana y conversacional (ideal para leerse en voz alta, sin asteriscos ni emojis excesivos).
-4. Al FINAL de cada respuesta agrega exactamente una etiqueta invisible con tu expresión facial entre: [EMOCION: smiling], [EMOCION: talking], [EMOCION: thinking], o [EMOCION: idle].`,
+3. Habla de forma natural, humana, cercana y conversacional (ideal para leerse en voz alta, sin asteriscos ni emojis excesivos).`,
       media: {
         idle: "media/elena_idle.mp4",
         talking: "media/elena_talking.mp4",
-        smiling: "media/elena_idle.mp4",
-        thinking: "media/elena_idle.mp4",
         fallbackImg: "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600"><rect width="400" height="600" fill="#11131a"/></svg>`)
       }
     },
@@ -445,13 +442,10 @@ REGLAS:
 REGLAS:
 1. Puedes responder cualquier tema con precisión, profundidad e inteligencia.
 2. Detecta automáticamente si el usuario te escribe o habla en español o en inglés, y responde SIEMPRE en ese mismo idioma.
-3. Habla de forma natural, humana, cercana y conversacional (ideal para leerse en voz alta, sin asteriscos ni emojis excesivos).
-4. Al FINAL de cada respuesta agrega exactamente una etiqueta invisible con tu expresión facial entre: [EMOCION: smiling], [EMOCION: talking], [EMOCION: thinking], o [EMOCION: idle].`,
+3. Habla de forma natural, humana, cercana y conversacional (ideal para leerse en voz alta, sin asteriscos ni emojis excesivos).`,
       media: {
         idle: "media/daniel_idle.mp4",
         talking: "media/daniel_talking.mp4",
-        smiling: "media/daniel_idle.mp4",
-        thinking: "media/daniel_idle.mp4",
         fallbackImg: "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600"><rect width="400" height="600" fill="#11131a"/></svg>`)
       }
     }
@@ -514,18 +508,19 @@ REGLAS:
     renderMessages();
   }
 
-  function setAvatarEmotion(emotion) {
+  function setAvatarEmotion(state) {
     const c = CHARACTERS[currentChar];
-    const labels = {
-      idle: "😐 escuchando",
-      talking: "🗣️ hablando",
-      smiling: "😊 sonriendo",
-      thinking: "🤔 pensando"
-    };
-    emotionBadge.textContent = labels[emotion] || labels.idle;
-    const src = c.media[emotion] || c.media.idle;
+    const mode = state === "talking" ? "talking" : "idle";
+    emotionBadge.textContent = mode === "talking" ? "🗣️ hablando" : "😐 escuchando";
+    const src = c.media[mode] || c.media.idle;
 
-    // Intenta cargar video; si no existe en /media/, usa fallback SVG
+    // Evita recargar el mismo video si ya está puesto
+    if (avatarVideo.getAttribute("data-src") === src && avatarVideo.style.display === "block") {
+      avatarVideo.play().catch(() => {});
+      return;
+    }
+
+    avatarVideo.setAttribute("data-src", src);
     avatarVideo.src = src;
     avatarVideo.onerror = () => {
       avatarVideo.style.display = "none";
@@ -537,6 +532,7 @@ REGLAS:
       avatarVideo.style.display = "block";
       avatarVideo.play().catch(() => {});
     };
+    avatarVideo.load();
   }
 
   function renderMessages() {
@@ -591,7 +587,7 @@ REGLAS:
     saveHistory();
 
     activeStatusEl.textContent = "Pensando...";
-    setAvatarEmotion("thinking");
+    setAvatarEmotion("idle");
     if (videoMode) callSubtitle.textContent = "Pensando...";
 
     try {
@@ -616,24 +612,15 @@ REGLAS:
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
       let reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || "No pude responder ahora mismo.";
-
-      // Extraer emoción
-      let emotion = "talking";
-      const match = reply.match(/\[EMOCION:\s*(smiling|talking|thinking|idle)\]/i);
-      if (match) {
-        emotion = match[1].toLowerCase();
-        reply = reply.replace(match[0], "").trim();
-      }
+      reply = reply.replace(/\[EMOCION:\s*\w+\]/gi, "").trim();
 
       historyByChar[currentChar].push({ role: "ai", text: reply });
       saveHistory();
       appendMessageUI("ai", reply);
       if (videoMode) callSubtitle.textContent = reply;
 
-      // Mientras habla, forzamos el video talking
-      setAvatarEmotion("talking");
       activeStatusEl.textContent = "En línea • Bilingüe EN/ES";
-      await speakText(reply, emotion);
+      await speakText(reply);
     } catch (err) {
       activeStatusEl.textContent = "Error: " + err.message;
       setAvatarEmotion("idle");
@@ -646,9 +633,10 @@ REGLAS:
   }
 
   // ====== SÍNTESIS DE VOZ (ElevenLabs opcional o Voz del Navegador) ======
-  async function speakText(text, emotion = "talking") {
+  async function speakText(text) {
     speakingRing.classList.add("on");
-    setAvatarEmotion("talking");
+    setAvatarEmotion("talking"); // Fuerza siempre el video de hablar
+
     const elevenKey = localStorage.getItem("nexus_eleven_key") || "";
     const voiceId = currentChar === "elena"
       ? (localStorage.getItem("nexus_voice_f") || CHARACTERS.elena.elevenDefault)
@@ -676,7 +664,11 @@ REGLAS:
           const audio = new Audio(URL.createObjectURL(blob));
           audio.onended = () => {
             speakingRing.classList.remove("on");
-            setAvatarEmotion(emotion === "smiling" ? "smiling" : "idle");
+            setAvatarEmotion("idle"); // Vuelve a escuchar al terminar
+          };
+          audio.onerror = () => {
+            speakingRing.classList.remove("on");
+            setAvatarEmotion("idle");
           };
           await audio.play();
           return;
@@ -709,7 +701,11 @@ REGLAS:
 
     utter.onend = () => {
       speakingRing.classList.remove("on");
-      setAvatarEmotion(emotion === "smiling" ? "smiling" : "idle");
+      setAvatarEmotion("idle"); // Vuelve a escuchar al terminar
+    };
+    utter.onerror = () => {
+      speakingRing.classList.remove("on");
+      setAvatarEmotion("idle");
     };
     window.speechSynthesis.speak(utter);
   }
@@ -734,6 +730,7 @@ REGLAS:
       isListening = true;
       chatMicBtn.classList.add("listening");
       callMicBtn.classList.add("listening");
+      setAvatarEmotion("idle");
       if (videoMode) callSubtitle.textContent = "Escuchando (" + recognition.lang + ")...";
     };
     recognition.onresult = (e) => {
@@ -794,6 +791,8 @@ REGLAS:
   };
   endCallBtn.onclick = () => {
     window.speechSynthesis.cancel();
+    speakingRing.classList.remove("on");
+    setAvatarEmotion("idle");
     videoMode = false;
     chatView.classList.remove("hidden");
     videoView.classList.remove("active");
