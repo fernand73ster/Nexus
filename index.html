@@ -621,19 +621,20 @@ REGLAS:
         role: m.role === "user" ? "user" : "model",
         parts: [{ text: m.text }]
       }));
+const res = await fetch("https://speech.eist.app/v1/audio/speech", {
+  method: "POST",
+  headers: {
+    "Authorization": `Bearer ${eistKey}`,
+    "Content-Type": "application/json"
+  },
+  body: JSON.stringify({
+    model: "eist-1",
+    input: text,
+    voice: voiceId,
+    response_format: "mp3"
+  })
+});
 
-      const res = await fetchGeminiWithRetry(
-        `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: c.systemPrompt }] },
-            contents
-          })
-        },
-        2
-      );
 
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
