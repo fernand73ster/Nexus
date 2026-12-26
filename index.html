@@ -1,56 +1,868 @@
-// CÓDIGO DEL PUENTE (PROXY) GRATUITO EN CLOUDFLARE WORKER
-// Pega todo este código dentro del editor de tu Worker en dash.cloudflare.com
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Nexus Call — Elena & Daniel</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --surface: #141821;
+      --surface-2: #1c2230;
+      --accent: #6c8cff;
+      --accent-female: #ff7ab6;
+      --accent-male: #4fd1c5;
+      --text: #eef1f7;
+      --muted: #94a0b8;
+      --border: rgba(255,255,255,0.08);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
 
-export default {
-  async fetch(request, env) {
-    // Permitir peticiones desde GitHub Pages (y cualquier navegador)
-    const corsHeaders = {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    /* Header */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      z-index: 10;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .status-dot { width: 9px; height: 9px; border-radius: 50%; background: #34d399; box-shadow: 0 0 8px #34d399; }
+    .brand h1 { font-size: 16px; font-weight: 600; }
+    .brand span { font-size: 11px; color: var(--muted); display: block; }
+    .header-actions { display: flex; gap: 8px; }
+    .icon-btn {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 10px;
+      border-radius: 10px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .icon-btn.active { background: var(--accent); color: #fff; border-color: transparent; }
+
+    /* Character Switcher */
+    .char-bar {
+      display: flex;
+      gap: 8px;
+      padding: 8px 14px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+    .char-btn {
+      flex: 1;
+      padding: 8px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+    .char-btn.active-f { background: rgba(255,122,182,0.18); color: var(--accent-female); border-color: var(--accent-female); }
+    .char-btn.active-m { background: rgba(79,209,197,0.18); color: var(--accent-male); border-color: var(--accent-male); }
+
+    /* Video Call View */
+    #video-view {
+      display: none;
+      flex: 1;
+      position: relative;
+      background: #05070a;
+      overflow: hidden;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    #video-view.active { display: flex; }
+    .avatar-stage {
+      width: 100%;
+      height: 100%;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #avatar-media, #avatar-video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transition: transform 0.35s ease, filter 0.35s ease;
+    }
+    .speaking-ring {
+      position: absolute;
+      inset: 0;
+      border: 4px solid transparent;
+      pointer-events: none;
+      transition: 0.2s;
+    }
+    .speaking-ring.on {
+      border-color: var(--accent);
+      box-shadow: inset 0 0 40px rgba(108,140,255,0.45);
+      animation: pulseBorder 1.1s infinite alternate;
+    }
+    @keyframes pulseBorder {
+      from { opacity: 0.5; }
+      to { opacity: 1; }
+    }
+    .avatar-overlay {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      padding: 18px 16px 22px;
+      background: linear-gradient(transparent, rgba(0,0,0,0.9));
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .subtitle-box {
+      background: rgba(15,19,28,0.82);
+      border: 1px solid var(--border);
+      padding: 10px 12px;
+      border-radius: 12px;
+      font-size: 14px;
+      line-height: 1.4;
+      max-height: 110px;
+      overflow-y: auto;
+    }
+    .emotion-badge {
+      align-self: flex-start;
+      background: rgba(255,255,255,0.12);
+      padding: 3px 10px;
+      border-radius: 99px;
+      font-size: 11px;
+      color: #e2e8f0;
+      backdrop-filter: blur(6px);
+    }
+    .call-controls {
+      display: flex;
+      justify-content: center;
+      gap: 14px;
+    }
+    .call-btn {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      border: none;
+      font-size: 20px;
+      color: #fff;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #232a3b;
+    }
+    .call-btn.mic.listening { background: #ef4444; animation: pulseBorder 0.7s infinite alternate; }
+    .call-btn.end { background: #dc2626; }
+
+    /* Chat View */
+    #chat-view {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #chat-view.hidden { display: none; }
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .msg {
+      max-width: 84%;
+      padding: 10px 13px;
+      border-radius: 14px;
+      font-size: 14px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+    }
+    .msg.user {
+      align-self: flex-end;
+      background: var(--accent);
+      color: #fff;
+      border-bottom-right-radius: 4px;
+    }
+    .msg.ai {
+      align-self: flex-start;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 4px;
+    }
+    .msg-meta {
+      font-size: 10px;
+      color: var(--muted);
+      margin-top: 4px;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .play-mini {
+      background: none;
+      border: none;
+      color: var(--accent);
+      font-size: 12px;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    /* Input Bar */
+    .input-bar {
+      display: flex;
+      gap: 8px;
+      padding: 10px 12px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      align-items: center;
+    }
+    .input-bar input {
+      flex: 1;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 11px 13px;
+      border-radius: 12px;
+      font-size: 14px;
+      outline: none;
+    }
+    .send-btn, .mic-btn {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      border: none;
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 18px;
+      cursor: pointer;
+    }
+    .send-btn { background: var(--accent); color: #fff; }
+    .mic-btn.listening { background: #ef4444; color: #fff; }
+
+    /* Modal Settings */
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.75);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      width: 100%;
+      max-width: 460px;
+      max-height: 88dvh;
+      overflow-y: auto;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .modal h2 { font-size: 17px; }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+    .field input, .field select {
+      width: 100%;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 9px 11px;
+      border-radius: 10px;
+      font-size: 13px;
+    }
+    .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+    .btn {
+      padding: 9px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .btn.primary { background: var(--accent); color: #fff; border: none; }
+    .hint { font-size: 11px; color: var(--muted); line-height: 1.4; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="brand">
+      <div class="status-dot"></div>
+      <div>
+        <h1 id="active-name">Elena</h1>
+        <span id="active-status">En línea • Bilingüe EN/ES</span>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button class="icon-btn" id="toggle-video-btn" title="Videollamada">📹 Llamar</button>
+      <button class="icon-btn" id="notif-btn" title="Notificaciones">🔔</button>
+      <button class="icon-btn" id="settings-btn" title="Ajustes">⚙️</button>
+    </div>
+  </header>
+
+  <div class="char-bar">
+    <button class="char-btn active-f" id="btn-elena">👩 Elena (Ella)</button>
+    <button class="char-btn" id="btn-daniel">👨 Daniel (Él)</button>
+  </div>
+
+  <!-- CHAT VIEW -->
+  <div id="chat-view">
+    <div id="messages"></div>
+    <div class="input-bar">
+      <button class="mic-btn" id="chat-mic-btn" title="Hablar (EN/ES)">🎤</button>
+      <input type="text" id="chat-input" placeholder="Escribe en inglés o español..." />
+      <button class="send-btn" id="send-btn">➤</button>
+    </div>
+  </div>
+
+  <!-- VIDEO CALL VIEW -->
+  <div id="video-view">
+    <div class="avatar-stage">
+      <img id="avatar-media" alt="Avatar" src="" />
+      <video id="avatar-video" loop muted playsinline style="display:none;"></video>
+      <div class="speaking-ring" id="speaking-ring"></div>
+      <div class="avatar-overlay">
+        <div class="emotion-badge" id="emotion-badge">😐 escuchando</div>
+        <div class="subtitle-box" id="call-subtitle">Toca el micrófono para hablar conmigo...</div>
+        <div class="call-controls">
+          <button class="call-btn mic" id="call-mic-btn" title="Hablar">🎤</button>
+          <button class="call-btn" id="call-lang-btn" title="Idioma micrófono">ES/EN</button>
+          <button class="call-btn end" id="end-call-btn" title="Colgar">📵</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS MODAL -->
+  <div class="modal-bg" id="settings-modal">
+    <div class="modal">
+      <h2>Configuración (Gratis + Éist Speech)</h2>
+
+      <div class="field">
+        <label>Gemini API Key (Requerida - usa gemini-3.5-flash-lite)</label>
+        <input type="password" id="gemini-key" placeholder="Pega tu API Key de Gemini..." />
+      </div>
+
+      <div class="field">
+        <label>Idioma del micrófono (Reconocimiento de voz)</label>
+        <select id="mic-lang">
+          <option value="es-VE">Español (Venezuela / Latam)</option>
+          <option value="en-US">English (US)</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label>Éist API Key (Voz natural gratis — hasta 10h/día)</label>
+        <input type="password" id="eist-key" placeholder="Pega tu API Key de eist.app..." />
+        <div class="hint">Si se deja vacío, usa la mejor voz disponible en tu teléfono/PC.</div>
+      </div>
+
+      <div class="field">
+        <label>Éist Endpoint URL</label>
+        <input type="text" id="eist-url" value="https://speech.eist.app/v1/audio/speech" />
+      </div>
+
+      <div class="field">
+        <label>Éist Model</label>
+        <input type="text" id="eist-model" value="eist-1" />
+      </div>
+
+      <div class="field">
+        <label>ID de voz Éist para Elena (Femenina)</label>
+        <input type="text" id="eist-voice-f" placeholder="Ej: af_heart" />
+      </div>
+
+      <div class="field">
+        <label>ID de voz Éist para Daniel (Masculina)</label>
+        <input type="text" id="eist-voice-m" placeholder="Ej: am_adam" />
+      </div>
+
+      <div class="field">
+        <label>Frecuencia de notificaciones automáticas (minutos)</label>
+        <input type="number" id="notif-minutes" min="5" max="240" value="45" />
+      </div>
+
+      <div class="field">
+        <label>Videos locales (GitHub Pages)</label>
+        <div class="hint">
+          Coloca estos 4 archivos en la carpeta <code>/media/</code> de tu repo:<br>
+          • <code>elena_idle.mp4</code> (escuchando)<br>
+          • <code>elena_talking.mp4</code> (hablando)<br>
+          • <code>daniel_idle.mp4</code> (escuchando)<br>
+          • <code>daniel_talking.mp4</code> (hablando)
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn" id="clear-chat-btn">Borrar chat</button>
+        <button class="btn" id="close-settings-btn">Cancelar</button>
+        <button class="btn primary" id="save-settings-btn">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+  // ====== PERSONALIDADES Y CONFIGURACIÓN ======
+  const GEMINI_MODEL = "gemini-3.5-flash-lite";
+
+  const CHARACTERS = {
+    elena: {
+      id: "elena",
+      name: "Elena",
+      color: "#ff7ab6",
+      eistDefault: "af_heart",
+      systemPrompt: `Eres Elena, una mujer brillante e ingeniosa que conoció al usuario en la universidad. Ambos son genios en sus áreas; tú lo admiras profundamente y lo consideras un verdadero genio. Ahora son mejores amigos muy cercanos, pero en secreto estás enamorada de él (se nota en tu calidez, admiración y leves comentarios coquetos y sutiles, sin perder tu inteligencia y humor afilado).
+REGLAS:
+1. Puedes responder cualquier tema con precisión, profundidad e inteligencia.
+2. Detecta automáticamente si el usuario te escribe o habla en español o en inglés, y responde SIEMPRE en ese mismo idioma.
+3. Habla de forma natural, humana, cercana y conversacional (ideal para leerse en voz alta, sin asteriscos ni emojis excesivos).`,
+      media: {
+        idle: "media/elena_idle.mp4",
+        talking: "media/elena_talking.mp4",
+        fallbackImg: "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600"><rect width="400" height="600" fill="#11131a"/></svg>`)
+      }
+    },
+    daniel: {
+      id: "daniel",
+      name: "Daniel",
+      color: "#4fd1c5",
+      eistDefault: "am_adam",
+      systemPrompt: `Eres Daniel, un hombre brillante, carismático e ingenioso que conoció al usuario en la universidad. Ambos son genios en sus áreas; tú lo admiras mucho y lo consideras un verdadero genio. Ahora son mejores amigos inseparables, pero en secreto estás enamorado de él (se nota en tu apoyo incondicional, complicidad y calidez sutil, manteniendo tu estilo genial y seguro).
+REGLAS:
+1. Puedes responder cualquier tema con precisión, profundidad e inteligencia.
+2. Detecta automáticamente si el usuario te escribe o habla en español o en inglés, y responde SIEMPRE en ese mismo idioma.
+3. Habla de forma natural, humana, cercana y conversacional (ideal para leerse en voz alta, sin asteriscos ni emojis excesivos).`,
+      media: {
+        idle: "media/daniel_idle.mp4",
+        talking: "media/daniel_talking.mp4",
+        fallbackImg: "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600"><rect width="400" height="600" fill="#11131a"/></svg>`)
+      }
+    }
+  };
+
+  // ====== ESTADO ======
+  let currentChar = localStorage.getItem("nexus_char") || "elena";
+  let videoMode = false;
+  let historyByChar = JSON.parse(localStorage.getItem("nexus_history") || '{"elena":[],"daniel":[]}');
+  let notifTimer = null;
+  let recognition = null;
+  let isListening = false;
+
+  // ====== ELEMENTOS DOM ======
+  const activeNameEl = document.getElementById("active-name");
+  const activeStatusEl = document.getElementById("active-status");
+  const btnElena = document.getElementById("btn-elena");
+  const btnDaniel = document.getElementById("btn-daniel");
+  const chatView = document.getElementById("chat-view");
+  const videoView = document.getElementById("video-view");
+  const messagesEl = document.getElementById("messages");
+  const chatInput = document.getElementById("chat-input");
+  const sendBtn = document.getElementById("send-btn");
+  const toggleVideoBtn = document.getElementById("toggle-video-btn");
+  const endCallBtn = document.getElementById("end-call-btn");
+  const avatarImg = document.getElementById("avatar-media");
+  const avatarVideo = document.getElementById("avatar-video");
+  const speakingRing = document.getElementById("speaking-ring");
+  const emotionBadge = document.getElementById("emotion-badge");
+  const callSubtitle = document.getElementById("call-subtitle");
+  const chatMicBtn = document.getElementById("chat-mic-btn");
+  const callMicBtn = document.getElementById("call-mic-btn");
+  const callLangBtn = document.getElementById("call-lang-btn");
+
+  // Modal
+  const settingsModal = document.getElementById("settings-modal");
+  const settingsBtn = document.getElementById("settings-btn");
+  const closeSettingsBtn = document.getElementById("close-settings-btn");
+  const saveSettingsBtn = document.getElementById("save-settings-btn");
+  const clearChatBtn = document.getElementById("clear-chat-btn");
+  const notifBtn = document.getElementById("notif-btn");
+
+  // ====== INICIALIZACIÓN ======
+  function loadSettingsToUI() {
+    document.getElementById("gemini-key").value = localStorage.getItem("nexus_gemini_key") || "";
+    document.getElementById("mic-lang").value = localStorage.getItem("nexus_mic_lang") || "es-VE";
+    document.getElementById("eist-key").value = localStorage.getItem("nexus_eist_key") || "";
+    document.getElementById("eist-url").value = localStorage.getItem("nexus_eist_url") || "https://speech.eist.app/v1/audio/speech";
+    document.getElementById("eist-model").value = localStorage.getItem("nexus_eist_model") || "eist-1";
+    document.getElementById("eist-voice-f").value = localStorage.getItem("nexus_eist_voice_f") || CHARACTERS.elena.eistDefault;
+    document.getElementById("eist-voice-m").value = localStorage.getItem("nexus_eist_voice_m") || CHARACTERS.daniel.eistDefault;
+    document.getElementById("notif-minutes").value = localStorage.getItem("nexus_notif_min") || "45";
+  }
+
+  function updateCharacterUI() {
+    const c = CHARACTERS[currentChar];
+    activeNameEl.textContent = c.name;
+    btnElena.className = "char-btn" + (currentChar === "elena" ? " active-f" : "");
+    btnDaniel.className = "char-btn" + (currentChar === "daniel" ? " active-m" : "");
+    document.documentElement.style.setProperty("--accent", c.color);
+    setAvatarEmotion("idle");
+    renderMessages();
+  }
+
+  function setAvatarEmotion(state) {
+    const c = CHARACTERS[currentChar];
+    const mode = state === "talking" ? "talking" : "idle";
+    emotionBadge.textContent = mode === "talking" ? "🗣️ hablando" : "😐 escuchando";
+    const src = c.media[mode] || c.media.idle;
+
+    if (avatarVideo.getAttribute("data-src") === src && avatarVideo.style.display === "block") {
+      avatarVideo.play().catch(() => {});
+      return;
+    }
+
+    avatarVideo.setAttribute("data-src", src);
+    avatarVideo.src = src;
+    avatarVideo.onerror = () => {
+      avatarVideo.style.display = "none";
+      avatarImg.style.display = "block";
+      avatarImg.src = c.media.fallbackImg;
     };
+    avatarVideo.oncanplay = () => {
+      avatarImg.style.display = "none";
+      avatarVideo.style.display = "block";
+      avatarVideo.play().catch(() => {});
+    };
+    avatarVideo.load();
+  }
 
-    // Responder a la verificación previa de CORS (preflight OPTIONS)
-    if (request.method === "OPTIONS") {
-      return new Response(null, { headers: corsHeaders });
+  function renderMessages() {
+    messagesEl.innerHTML = "";
+    const list = historyByChar[currentChar] || [];
+    if (list.length === 0) {
+      const welcome = currentChar === "elena"
+        ? "Hey, genio. ¿En qué estás pensando hoy? We can talk in English or Spanish whenever you want."
+        : "Qué tal, crack. Hacía rato que no hablábamos. English or Spanish, tú mandas.";
+      appendMessageUI("ai", welcome, false);
+      return;
+    }
+    list.forEach(m => appendMessageUI(m.role, m.text, false));
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  function appendMessageUI(role, text, scroll = true) {
+    const div = document.createElement("div");
+    div.className = "msg " + (role === "user" ? "user" : "ai");
+    div.textContent = text;
+
+    if (role === "ai") {
+      const meta = document.createElement("div");
+      meta.className = "msg-meta";
+      const playBtn = document.createElement("button");
+      playBtn.className = "play-mini";
+      playBtn.textContent = "🔊 Escuchar";
+      playBtn.onclick = () => speakText(text);
+      meta.appendChild(playBtn);
+      div.appendChild(meta);
     }
 
-    // Solo aceptar peticiones POST
-    if (request.method !== "POST") {
-      return new Response("Método no permitido. Usa POST.", {
-        status: 405,
-        headers: corsHeaders,
-      });
+    messagesEl.appendChild(div);
+    if (scroll) messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  // ====== LLAMADA A GEMINI CON REINTENTO PARA 503/429 ======
+  async function fetchGeminiWithRetry(url, options, retries = 2) {
+    for (let i = 0; i <= retries; i++) {
+      const res = await fetch(url, options);
+      if (res.ok) return res;
+      if ((res.status === 503 || res.status === 429) && i < retries) {
+        activeStatusEl.textContent = "Servidor ocupado, reintentando...";
+        await new Promise(r => setTimeout(r, 2000));
+        continue;
+      }
+      return res;
     }
+  }
+
+  async function sendMessage(rawText) {
+    const text = (rawText || chatInput.value).trim();
+    if (!text) return;
+
+    const apiKey = localStorage.getItem("nexus_gemini_key") || "";
+    if (!apiKey) {
+      settingsModal.classList.add("open");
+      return;
+    }
+
+    chatInput.value = "";
+    if (!historyByChar[currentChar]) historyByChar[currentChar] = [];
+    historyByChar[currentChar].push({ role: "user", text });
+    appendMessageUI("user", text);
+    saveHistory();
+
+    activeStatusEl.textContent = "Pensando...";
+    setAvatarEmotion("idle");
+    if (videoMode) callSubtitle.textContent = "Pensando...";
 
     try {
-      const body = await request.text();
-      const authHeader = request.headers.get("Authorization") || "";
+      const c = CHARACTERS[currentChar];
+      const contents = historyByChar[currentChar].slice(-14).map(m => ({
+        role: m.role === "user" ? "user" : "model",
+        parts: [{ text: m.text }]
+      }));
 
-      // Reenviar la petición a Éist Speech API (sin restricciones de CORS)
-      const eistResponse = await fetch("https://speech.eist.app/v1/audio/speech", {
-        method: "POST",
-        headers: {
-          "Authorization": authHeader,
-          "Content-Type": "application/json",
+      const res = await fetchGeminiWithRetry(
+        `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: c.systemPrompt }] },
+            contents
+          })
         },
-        body,
-      });
+        2
+      );
 
-      // Devolver el audio MP3 (o el error exacto si lo hubo) al navegador
-      const responseHeaders = new Headers(corsHeaders);
-      const contentType = eistResponse.headers.get("Content-Type") || "audio/mpeg";
-      responseHeaders.set("Content-Type", contentType);
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      let reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || "No pude responder ahora mismo.";
+      reply = reply.replace(/\[EMOCION:\s*\w+\]/gi, "").trim();
 
-      return new Response(eistResponse.body, {
-        status: eistResponse.status,
-        headers: responseHeaders,
-      });
+      historyByChar[currentChar].push({ role: "ai", text: reply });
+      saveHistory();
+      appendMessageUI("ai", reply);
+      if (videoMode) callSubtitle.textContent = reply;
+
+      activeStatusEl.textContent = "En línea • Bilingüe EN/ES";
+      await speakText(reply);
     } catch (err) {
-      return new Response(JSON.stringify({ error: err.message }), {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      activeStatusEl.textContent = "Error: " + err.message;
+      setAvatarEmotion("idle");
+      appendMessageUI("ai", "Error de conexión (" + err.message + "). Intenta de nuevo en unos segundos.");
     }
-  },
-};
+  }
+
+  function saveHistory() {
+    localStorage.setItem("nexus_history", JSON.stringify(historyByChar));
+  }
+
+  // ====== SÍNTESIS DE VOZ (Éist Speech API + Respaldo del Navegador) ======
+  async function speakText(text) {
+    speakingRing.classList.add("on");
+    setAvatarEmotion("talking");
+
+    const eistKey = (localStorage.getItem("nexus_eist_key") || "").trim();
+    const eistUrl = (localStorage.getItem("nexus_eist_url") || "https://speech.eist.app/v1/audio/speech").trim();
+    const eistModel = (localStorage.getItem("nexus_eist_model") || "eist-1").trim();
+    const voiceId = (currentChar === "elena"
+      ? (localStorage.getItem("nexus_eist_voice_f") || CHARACTERS.elena.eistDefault)
+      : (localStorage.getItem("nexus_eist_voice_m") || CHARACTERS.daniel.eistDefault)
+    ).trim();
+
+    const looksEnglish = /\b(the|and|you|that|with|have|this|from|your|about|what|how|just)\b/i.test(text);
+
+    if (eistKey) {
+      try {
+        const res = await fetch(eistUrl, {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${eistKey}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            model: eistModel,
+            input: text,
+            voice: voiceId,
+            response_format: "mp3"
+          })
+        });
+        if (res.ok) {
+          const blob = await res.blob();
+          const audio = new Audio(URL.createObjectURL(blob));
+          audio.onended = () => {
+            speakingRing.classList.remove("on");
+            setAvatarEmotion("idle");
+          };
+          audio.onerror = () => {
+            speakingRing.classList.remove("on");
+            setAvatarEmotion("idle");
+          };
+          await audio.play();
+          return;
+        } else {
+          const errText = await res.text();
+          alert("Error Éist HTTP " + res.status + ": " + errText);
+        }
+      } catch (e) {
+        alert("Fallo de conexión con Éist: " + e.message);
+      }
+    }
+
+    // Respaldo gratuito: Web Speech API
+    if (!("speechSynthesis" in window)) {
+      speakingRing.classList.remove("on");
+      setAvatarEmotion("idle");
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = looksEnglish ? "en-US" : "es-ES";
+    utter.rate = 1.02;
+    utter.pitch = currentChar === "elena" ? 1.08 : 0.9;
+
+    const voices = window.speechSynthesis.getVoices();
+    const preferred = voices.find(v =>
+      v.lang.startsWith(looksEnglish ? "en" : "es") &&
+      (currentChar === "elena"
+        ? /female|sabina|helena|paulina|monica|samantha|aria|google español/i.test(v.name)
+        : /male|jorge|diego|carlos|david|daniel|alex|google us english/i.test(v.name))
+    );
+    if (preferred) utter.voice = preferred;
+
+    utter.onend = () => {
+      speakingRing.classList.remove("on");
+      setAvatarEmotion("idle");
+    };
+    utter.onerror = () => {
+      speakingRing.classList.remove("on");
+      setAvatarEmotion("idle");
+    };
+    window.speechSynthesis.speak(utter);
+  }
+
+  // ====== RECONOCIMIENTO DE VOZ (MICRÓFONO EN/ES) ======
+  function toggleMic() {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      alert("Tu navegador no soporta reconocimiento de voz.");
+      return;
+    }
+    if (isListening && recognition) {
+      recognition.stop();
+      return;
+    }
+    recognition = new SpeechRec();
+    recognition.lang = localStorage.getItem("nexus_mic_lang") || "es-VE";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onstart = () => {
+      isListening = true;
+      chatMicBtn.classList.add("listening");
+      callMicBtn.classList.add("listening");
+      setAvatarEmotion("idle");
+      if (videoMode) callSubtitle.textContent = "Escuchando (" + recognition.lang + ")...";
+    };
+    recognition.onresult = (e) => {
+      const transcript = e.results[0][0].transcript;
+      sendMessage(transcript);
+    };
+    recognition.onerror = () => {
+      isListening = false;
+      chatMicBtn.classList.remove("listening");
+      callMicBtn.classList.remove("listening");
+    };
+    recognition.onend = () => {
+      isListening = false;
+      chatMicBtn.classList.remove("listening");
+      callMicBtn.classList.remove("listening");
+    };
+    recognition.start();
+  }
+
+  // ====== NOTIFICACIONES PERIÓDICAS ======
+  const PROACTIVE_MSGS = [
+    "Hey, genio, ¿me extrañas o estás muy ocupado?",
+    "I just thought of something cool we should talk about.",
+    "Tómate un respiro y ven a hablar un rato conmigo.",
+    "Quick check-in from your favorite genius. How's your day?"
+  ];
+
+  function startNotifications() {
+    if (!("Notification" in window)) return;
+    Notification.requestPermission().then(perm => {
+      if (perm !== "granted") return;
+      if (notifTimer) clearInterval(notifTimer);
+      const mins = Math.max(5, parseInt(localStorage.getItem("nexus_notif_min") || "45", 10));
+      notifBtn.classList.add("active");
+      new Notification(CHARACTERS[currentChar].name, {
+        body: "Notificaciones activadas cada " + mins + " min."
+      });
+      notifTimer = setInterval(() => {
+        const msg = PROACTIVE_MSGS[Math.floor(Math.random() * PROACTIVE_MSGS.length)];
+        new Notification(CHARACTERS[currentChar].name, { body: msg });
+      }, mins * 60 * 1000);
+    });
+  }
+
+  // ====== EVENTOS ======
+  btnElena.onclick = () => { currentChar = "elena"; localStorage.setItem("nexus_char", currentChar); updateCharacterUI(); };
+  btnDaniel.onclick = () => { currentChar = "daniel"; localStorage.setItem("nexus_char", currentChar); updateCharacterUI(); };
+
+  sendBtn.onclick = () => sendMessage();
+  chatInput.addEventListener("keydown", e => { if (e.key === "Enter") sendMessage(); });
+
+  toggleVideoBtn.onclick = () => {
+    videoMode = !videoMode;
+    chatView.classList.toggle("hidden", videoMode);
+    videoView.classList.toggle("active", videoMode);
+    toggleVideoBtn.classList.toggle("active", videoMode);
+    toggleVideoBtn.textContent = videoMode ? "💬 Chat" : "📹 Llamar";
+  };
+  endCallBtn.onclick = () => {
+    window.speechSynthesis.cancel();
+    speakingRing.classList.remove("on");
+    setAvatarEmotion("idle");
+    videoMode = false;
+    chatView.classList.remove("hidden");
+    videoView.classList.remove("active");
+    toggleVideoBtn.classList.remove("active");
+    toggleVideoBtn.textContent = "📹 Llamar";
+  };
+
+  chatMicBtn.onclick = toggleMic;
+  callMicBtn.onclick = toggleMic;
+  callLangBtn.onclick = () => {
+    const curr = localStorage.getItem("nexus_mic_lang") || "es-VE";
+    const next = curr.startsWith("es") ? "en-US" : "es-VE";
+    localStorage.setItem("nexus_mic_lang", next);
+    callSubtitle.textContent = "Micrófono cambiado a: " + next;
+  };
+
+  notifBtn.onclick = startNotifications;
+  settingsBtn.onclick = () => { loadSettingsToUI(); settingsModal.classList.add("open"); };
+  closeSettingsBtn.onclick = () => settingsModal.classList.remove("open");
+  saveSettingsBtn.onclick = () => {
+    localStorage.setItem("nexus_gemini_key", document.getElementById("gemini-key").value.trim());
+    localStorage.setItem("nexus_mic_lang", document.getElementById("mic-lang").value);
+    localStorage.setItem("nexus_eist_key", document.getElementById("eist-key").value.trim());
+    localStorage.setItem("nexus_eist_url", document.getElementById("eist-url").value.trim());
+    localStorage.setItem("nexus_eist_model", document.getElementById("eist-model").value.trim());
+    localStorage.setItem("nexus_eist_voice_f", document.getElementById("eist-voice-f").value.trim());
+    localStorage.setItem("nexus_eist_voice_m", document.getElementById("eist-voice-m").value.trim());
+    localStorage.setItem("nexus_notif_min", document.getElementById("notif-minutes").value);
+    settingsModal.classList.remove("open");
+  };
+  clearChatBtn.onclick = () => {
+    historyByChar[currentChar] = [];
+    saveHistory();
+    renderMessages();
+    settingsModal.classList.remove("open");
+  };
+
+  loadSettingsToUI();
+  updateCharacterUI();
+</script>
+</body>
+</html>
