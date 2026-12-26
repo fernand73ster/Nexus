@@ -357,7 +357,7 @@
   <!-- SETTINGS MODAL -->
   <div class="modal-bg" id="settings-modal">
     <div class="modal">
-      <h2>Configuración (Gratis + Opcionales)</h2>
+      <h2>Configuración (Gratis + Éist Speech)</h2>
 
       <div class="field">
         <label>Gemini API Key (Requerida - usa gemini-3.5-flash-lite)</label>
@@ -373,19 +373,29 @@
       </div>
 
       <div class="field">
-        <label>ElevenLabs API Key (Opcional - Voz humana ultra natural)</label>
-        <input type="password" id="eleven-key" placeholder="Deja vacío para usar voz del navegador" />
-        <div class="hint">Gratis hasta 10,000 caracteres/mes. Si se deja vacío, usa la mejor voz disponible en tu teléfono/PC.</div>
+        <label>Éist API Key (Voz natural gratis — hasta 10h/día)</label>
+        <input type="password" id="eist-key" placeholder="Pega tu API Key de eist.app..." />
+        <div class="hint">Si se deja vacío, usa la mejor voz disponible en tu teléfono/PC.</div>
       </div>
 
       <div class="field">
-        <label>ID de voz ElevenLabs para Elena (Opcional)</label>
-        <input type="text" id="eleven-voice-f" placeholder="Ej: EXAVITQu4vr4xnSDxMaL" />
+        <label>Éist Endpoint URL (por defecto OpenAI compatible)</label>
+        <input type="text" id="eist-url" value="https://api.eist.app/v1/audio/speech" />
       </div>
 
       <div class="field">
-        <label>ID de voz ElevenLabs para Daniel (Opcional)</label>
-        <input type="text" id="eleven-voice-m" placeholder="Ej: ErXwobaYiN019PkySvjV" />
+        <label>Éist Model</label>
+        <input type="text" id="eist-model" value="tts-1" />
+      </div>
+
+      <div class="field">
+        <label>ID de voz Éist para Elena (Femenina)</label>
+        <input type="text" id="eist-voice-f" placeholder="Ej: nova (o el ID de eist.app)" />
+      </div>
+
+      <div class="field">
+        <label>ID de voz Éist para Daniel (Masculina)</label>
+        <input type="text" id="eist-voice-m" placeholder="Ej: onyx (o el ID de eist.app)" />
       </div>
 
       <div class="field">
@@ -421,7 +431,7 @@
       id: "elena",
       name: "Elena",
       color: "#ff7ab6",
-      elevenDefault: "EXAVITQu4vr4xnSDxMaL",
+      eistDefault: "nova",
       systemPrompt: `Eres Elena, una mujer brillante e ingeniosa que conoció al usuario en la universidad. Ambos son genios en sus áreas; tú lo admiras profundamente y lo consideras un verdadero genio. Ahora son mejores amigos muy cercanos, pero en secreto estás enamorada de él (se nota en tu calidez, admiración y leves comentarios coquetos y sutiles, sin perder tu inteligencia y humor afilado).
 REGLAS:
 1. Puedes responder cualquier tema con precisión, profundidad e inteligencia.
@@ -437,7 +447,7 @@ REGLAS:
       id: "daniel",
       name: "Daniel",
       color: "#4fd1c5",
-      elevenDefault: "ErXwobaYiN019PkySvjV",
+      eistDefault: "onyx",
       systemPrompt: `Eres Daniel, un hombre brillante, carismático e ingenioso que conoció al usuario en la universidad. Ambos son genios en sus áreas; tú lo admiras mucho y lo consideras un verdadero genio. Ahora son mejores amigos inseparables, pero en secreto estás enamorado de él (se nota en tu apoyo incondicional, complicidad y calidez sutil, manteniendo tu estilo genial y seguro).
 REGLAS:
 1. Puedes responder cualquier tema con precisión, profundidad e inteligencia.
@@ -492,9 +502,11 @@ REGLAS:
   function loadSettingsToUI() {
     document.getElementById("gemini-key").value = localStorage.getItem("nexus_gemini_key") || "";
     document.getElementById("mic-lang").value = localStorage.getItem("nexus_mic_lang") || "es-VE";
-    document.getElementById("eleven-key").value = localStorage.getItem("nexus_eleven_key") || "";
-    document.getElementById("eleven-voice-f").value = localStorage.getItem("nexus_voice_f") || CHARACTERS.elena.elevenDefault;
-    document.getElementById("eleven-voice-m").value = localStorage.getItem("nexus_voice_m") || CHARACTERS.daniel.elevenDefault;
+    document.getElementById("eist-key").value = localStorage.getItem("nexus_eist_key") || "";
+    document.getElementById("eist-url").value = localStorage.getItem("nexus_eist_url") || "https://api.eist.app/v1/audio/speech";
+    document.getElementById("eist-model").value = localStorage.getItem("nexus_eist_model") || "tts-1";
+    document.getElementById("eist-voice-f").value = localStorage.getItem("nexus_eist_voice_f") || CHARACTERS.elena.eistDefault;
+    document.getElementById("eist-voice-m").value = localStorage.getItem("nexus_eist_voice_m") || CHARACTERS.daniel.eistDefault;
     document.getElementById("notif-minutes").value = localStorage.getItem("nexus_notif_min") || "45";
   }
 
@@ -569,7 +581,20 @@ REGLAS:
     if (scroll) messagesEl.scrollTop = messagesEl.scrollHeight;
   }
 
-  // ====== LLAMADA A GEMINI ======
+  // ====== LLAMADA A GEMINI CON REINTENTO PARA 503/429 ======
+  async function fetchGeminiWithRetry(url, options, retries = 2) {
+    for (let i = 0; i <= retries; i++) {
+      const res = await fetch(url, options);
+      if (res.ok) return res;
+      if ((res.status === 503 || res.status === 429) && i < retries) {
+        activeStatusEl.textContent = "Servidor ocupado, reintentando...";
+        await new Promise(r => setTimeout(r, 2000));
+        continue;
+      }
+      return res;
+    }
+  }
+
   async function sendMessage(rawText) {
     const text = (rawText || chatInput.value).trim();
     if (!text) return;
@@ -597,7 +622,7 @@ REGLAS:
         parts: [{ text: m.text }]
       }));
 
-      const res = await fetch(
+      const res = await fetchGeminiWithRetry(
         `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`,
         {
           method: "POST",
@@ -606,7 +631,8 @@ REGLAS:
             systemInstruction: { parts: [{ text: c.systemPrompt }] },
             contents
           })
-        }
+        },
+        2
       );
 
       if (!res.ok) throw new Error("HTTP " + res.status);
@@ -624,7 +650,7 @@ REGLAS:
     } catch (err) {
       activeStatusEl.textContent = "Error: " + err.message;
       setAvatarEmotion("idle");
-      appendMessageUI("ai", "Error de conexión (" + err.message + "). Revisa tu API Key en Ajustes.");
+      appendMessageUI("ai", "Error de conexión (" + err.message + "). Intenta de nuevo en unos segundos.");
     }
   }
 
@@ -632,31 +658,33 @@ REGLAS:
     localStorage.setItem("nexus_history", JSON.stringify(historyByChar));
   }
 
-  // ====== SÍNTESIS DE VOZ (ElevenLabs opcional o Voz del Navegador) ======
+  // ====== SÍNTESIS DE VOZ (Éist Speech API o Voz del Navegador) ======
   async function speakText(text) {
     speakingRing.classList.add("on");
     setAvatarEmotion("talking"); // Fuerza siempre el video de hablar
 
-    const elevenKey = localStorage.getItem("nexus_eleven_key") || "";
+    const eistKey = localStorage.getItem("nexus_eist_key") || "";
+    const eistUrl = localStorage.getItem("nexus_eist_url") || "https://api.eist.app/v1/audio/speech";
+    const eistModel = localStorage.getItem("nexus_eist_model") || "tts-1";
     const voiceId = currentChar === "elena"
-      ? (localStorage.getItem("nexus_voice_f") || CHARACTERS.elena.elevenDefault)
-      : (localStorage.getItem("nexus_voice_m") || CHARACTERS.daniel.elevenDefault);
+      ? (localStorage.getItem("nexus_eist_voice_f") || CHARACTERS.elena.eistDefault)
+      : (localStorage.getItem("nexus_eist_voice_m") || CHARACTERS.daniel.eistDefault);
 
     // Detección simple de idioma para voz del navegador
     const looksEnglish = /\b(the|and|you|that|with|have|this|from|your|about|what|how|just)\b/i.test(text);
 
-    if (elevenKey) {
+    if (eistKey) {
       try {
-        const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
+        const res = await fetch(eistUrl, {
           method: "POST",
           headers: {
-            "xi-api-key": elevenKey,
+            "Authorization": `Bearer ${eistKey}`,
             "Content-Type": "application/json"
           },
           body: JSON.stringify({
-            text,
-            model_id: "eleven_multilingual_v2",
-            voice_settings: { stability: 0.45, similarity_boost: 0.8 }
+            model: eistModel,
+            voice: voiceId,
+            input: text
           })
         });
         if (res.ok) {
@@ -815,9 +843,11 @@ REGLAS:
   saveSettingsBtn.onclick = () => {
     localStorage.setItem("nexus_gemini_key", document.getElementById("gemini-key").value.trim());
     localStorage.setItem("nexus_mic_lang", document.getElementById("mic-lang").value);
-    localStorage.setItem("nexus_eleven_key", document.getElementById("eleven-key").value.trim());
-    localStorage.setItem("nexus_voice_f", document.getElementById("eleven-voice-f").value.trim());
-    localStorage.setItem("nexus_voice_m", document.getElementById("eleven-voice-m").value.trim());
+    localStorage.setItem("nexus_eist_key", document.getElementById("eist-key").value.trim());
+    localStorage.setItem("nexus_eist_url", document.getElementById("eist-url").value.trim());
+    localStorage.setItem("nexus_eist_model", document.getElementById("eist-model").value.trim());
+    localStorage.setItem("nexus_eist_voice_f", document.getElementById("eist-voice-f").value.trim());
+    localStorage.setItem("nexus_eist_voice_m", document.getElementById("eist-voice-m").value.trim());
     localStorage.setItem("nexus_notif_min", document.getElementById("notif-minutes").value);
     settingsModal.classList.remove("open");
   };
