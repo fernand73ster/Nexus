@@ -658,7 +658,7 @@ REGLAS:
     localStorage.setItem("nexus_history", JSON.stringify(historyByChar));
   }
 
-  // ====== SÍNTESIS DE VOZ (Éist Speech API o Voz del Navegador) ======
+  // ====== SÍNTESIS DE VOZ (Éist Speech API con Diagnóstico o Voz del Navegador) ======
   async function speakText(text) {
     speakingRing.classList.add("on");
     setAvatarEmotion("talking"); // Fuerza siempre el video de hablar
@@ -700,9 +700,12 @@ REGLAS:
           };
           await audio.play();
           return;
+        } else {
+          const errText = await res.text();
+          alert("Error Éist HTTP " + res.status + ": " + errText);
         }
       } catch (e) {
-        // Cae al respaldo del navegador
+        alert("Fallo de conexión con Éist: " + e.message);
       }
     }
 
