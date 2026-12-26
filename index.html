@@ -394,12 +394,13 @@
       </div>
 
       <div class="field">
-        <label>Imágenes/Videos locales (GitHub Pages)</label>
+        <label>Videos locales (GitHub Pages)</label>
         <div class="hint">
-          Coloca estos archivos en la carpeta <code>/media/</code> de tu repo para ver sus caras y expresiones:<br>
-          • <code>elena_idle.mp4</code> (o <code>.jpg</code>), <code>elena_talking.mp4</code>, <code>elena_smiling.mp4</code>, <code>elena_thinking.mp4</code><br>
-          • <code>daniel_idle.mp4</code> (o <code>.jpg</code>), <code>daniel_talking.mp4</code>, <code>daniel_smiling.mp4</code>, <code>daniel_thinking.mp4</code><br>
-          Si aún no los subes, la app mostrará retratos SVG elegantes como respaldo automático.
+          Coloca estos 4 archivos en la carpeta <code>/media/</code> de tu repo:<br>
+          • <code>elena_idle.mp4</code> (escuchando)<br>
+          • <code>elena_talking.mp4</code> (hablando)<br>
+          • <code>daniel_idle.mp4</code> (escuchando)<br>
+          • <code>daniel_talking.mp4</code> (hablando)
         </div>
       </div>
 
@@ -430,9 +431,9 @@ REGLAS:
       media: {
         idle: "media/elena_idle.mp4",
         talking: "media/elena_talking.mp4",
-        smiling: "media/elena_smiling.mp4",
-        thinking: "media/elena_thinking.mp4",
-        fallbackImg: "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#2b1b2e"/><stop offset="100%" stop-color="#11131a"/></linearGradient></defs><rect width="400" height="600" fill="url(#g)"/><circle cx="200" cy="240" r="95" fill="#ff7ab6" opacity="0.22"/><circle cx="200" cy="240" r="78" fill="#ffd6e7"/><text x="200" y="262" text-anchor="middle" font-size="68" fill="#8b2c5b" font-family="sans-serif">E</text><text x="200" y="390" text-anchor="middle" font-size="24" fill="#eef1f7" font-family="sans-serif">Elena</text><text x="200" y="420" text-anchor="middle" font-size="13" fill="#94a0b8" font-family="sans-serif">Sube /media/elena_idle.mp4 o .jpg</text></svg>`)
+        smiling: "media/elena_idle.mp4",
+        thinking: "media/elena_idle.mp4",
+        fallbackImg: "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600"><rect width="400" height="600" fill="#11131a"/></svg>`)
       }
     },
     daniel: {
@@ -449,9 +450,9 @@ REGLAS:
       media: {
         idle: "media/daniel_idle.mp4",
         talking: "media/daniel_talking.mp4",
-        smiling: "media/daniel_smiling.mp4",
-        thinking: "media/daniel_thinking.mp4",
-        fallbackImg: "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#132a2e"/><stop offset="100%" stop-color="#11131a"/></linearGradient></defs><rect width="400" height="600" fill="url(#g)"/><circle cx="200" cy="240" r="95" fill="#4fd1c5" opacity="0.22"/><circle cx="200" cy="240" r="78" fill="#c7f9f4"/><text x="200" y="262" text-anchor="middle" font-size="68" fill="#185a56" font-family="sans-serif">D</text><text x="200" y="390" text-anchor="middle" font-size="24" fill="#eef1f7" font-family="sans-serif">Daniel</text><text x="200" y="420" text-anchor="middle" font-size="13" fill="#94a0b8" font-family="sans-serif">Sube /media/daniel_idle.mp4 o .jpg</text></svg>`)
+        smiling: "media/daniel_idle.mp4",
+        thinking: "media/daniel_idle.mp4",
+        fallbackImg: "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600"><rect width="400" height="600" fill="#11131a"/></svg>`)
       }
     }
   };
@@ -629,7 +630,8 @@ REGLAS:
       appendMessageUI("ai", reply);
       if (videoMode) callSubtitle.textContent = reply;
 
-      setAvatarEmotion(emotion);
+      // Mientras habla, forzamos el video talking
+      setAvatarEmotion("talking");
       activeStatusEl.textContent = "En línea • Bilingüe EN/ES";
       await speakText(reply, emotion);
     } catch (err) {
@@ -646,6 +648,7 @@ REGLAS:
   // ====== SÍNTESIS DE VOZ (ElevenLabs opcional o Voz del Navegador) ======
   async function speakText(text, emotion = "talking") {
     speakingRing.classList.add("on");
+    setAvatarEmotion("talking");
     const elevenKey = localStorage.getItem("nexus_eleven_key") || "";
     const voiceId = currentChar === "elena"
       ? (localStorage.getItem("nexus_voice_f") || CHARACTERS.elena.elevenDefault)
@@ -686,6 +689,7 @@ REGLAS:
     // Respaldo gratuito: Web Speech API
     if (!("speechSynthesis" in window)) {
       speakingRing.classList.remove("on");
+      setAvatarEmotion("idle");
       return;
     }
     window.speechSynthesis.cancel();
