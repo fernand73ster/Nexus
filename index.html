@@ -379,23 +379,23 @@
       </div>
 
       <div class="field">
-        <label>Éist Endpoint URL (por defecto OpenAI compatible)</label>
-        <input type="text" id="eist-url" value="https://api.eist.app/v1/audio/speech" />
+        <label>Éist Endpoint URL</label>
+        <input type="text" id="eist-url" value="https://speech.eist.app/v1/audio/speech" />
       </div>
 
       <div class="field">
         <label>Éist Model</label>
-        <input type="text" id="eist-model" value="tts-1" />
+        <input type="text" id="eist-model" value="eist-1" />
       </div>
 
       <div class="field">
         <label>ID de voz Éist para Elena (Femenina)</label>
-        <input type="text" id="eist-voice-f" placeholder="Ej: nova (o el ID de eist.app)" />
+        <input type="text" id="eist-voice-f" placeholder="Ej: af_heart" />
       </div>
 
       <div class="field">
         <label>ID de voz Éist para Daniel (Masculina)</label>
-        <input type="text" id="eist-voice-m" placeholder="Ej: onyx (o el ID de eist.app)" />
+        <input type="text" id="eist-voice-m" placeholder="Ej: am_adam" />
       </div>
 
       <div class="field">
@@ -431,7 +431,7 @@
       id: "elena",
       name: "Elena",
       color: "#ff7ab6",
-      eistDefault: "nova",
+      eistDefault: "af_heart",
       systemPrompt: `Eres Elena, una mujer brillante e ingeniosa que conoció al usuario en la universidad. Ambos son genios en sus áreas; tú lo admiras profundamente y lo consideras un verdadero genio. Ahora son mejores amigos muy cercanos, pero en secreto estás enamorada de él (se nota en tu calidez, admiración y leves comentarios coquetos y sutiles, sin perder tu inteligencia y humor afilado).
 REGLAS:
 1. Puedes responder cualquier tema con precisión, profundidad e inteligencia.
@@ -447,7 +447,7 @@ REGLAS:
       id: "daniel",
       name: "Daniel",
       color: "#4fd1c5",
-      eistDefault: "onyx",
+      eistDefault: "am_adam",
       systemPrompt: `Eres Daniel, un hombre brillante, carismático e ingenioso que conoció al usuario en la universidad. Ambos son genios en sus áreas; tú lo admiras mucho y lo consideras un verdadero genio. Ahora son mejores amigos inseparables, pero en secreto estás enamorado de él (se nota en tu apoyo incondicional, complicidad y calidez sutil, manteniendo tu estilo genial y seguro).
 REGLAS:
 1. Puedes responder cualquier tema con precisión, profundidad e inteligencia.
@@ -503,8 +503,8 @@ REGLAS:
     document.getElementById("gemini-key").value = localStorage.getItem("nexus_gemini_key") || "";
     document.getElementById("mic-lang").value = localStorage.getItem("nexus_mic_lang") || "es-VE";
     document.getElementById("eist-key").value = localStorage.getItem("nexus_eist_key") || "";
-    document.getElementById("eist-url").value = localStorage.getItem("nexus_eist_url") || "https://api.eist.app/v1/audio/speech";
-    document.getElementById("eist-model").value = localStorage.getItem("nexus_eist_model") || "tts-1";
+    document.getElementById("eist-url").value = localStorage.getItem("nexus_eist_url") || "https://speech.eist.app/v1/audio/speech";
+    document.getElementById("eist-model").value = localStorage.getItem("nexus_eist_model") || "eist-1";
     document.getElementById("eist-voice-f").value = localStorage.getItem("nexus_eist_voice_f") || CHARACTERS.elena.eistDefault;
     document.getElementById("eist-voice-m").value = localStorage.getItem("nexus_eist_voice_m") || CHARACTERS.daniel.eistDefault;
     document.getElementById("notif-minutes").value = localStorage.getItem("nexus_notif_min") || "45";
@@ -526,7 +526,6 @@ REGLAS:
     emotionBadge.textContent = mode === "talking" ? "🗣️ hablando" : "😐 escuchando";
     const src = c.media[mode] || c.media.idle;
 
-    // Evita recargar el mismo video si ya está puesto
     if (avatarVideo.getAttribute("data-src") === src && avatarVideo.style.display === "block") {
       avatarVideo.play().catch(() => {});
       return;
@@ -621,20 +620,19 @@ REGLAS:
         role: m.role === "user" ? "user" : "model",
         parts: [{ text: m.text }]
       }));
-const res = await fetch("https://speech.eist.app/v1/audio/speech", {
-  method: "POST",
-  headers: {
-    "Authorization": `Bearer ${eistKey}`,
-    "Content-Type": "application/json"
-  },
-  body: JSON.stringify({
-    model: "eist-1",
-    input: text,
-    voice: voiceId,
-    response_format: "mp3"
-  })
-});
 
+      const res = await fetchGeminiWithRetry(
+        `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: c.systemPrompt }] },
+            contents
+          })
+        },
+        2
+      );
 
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
@@ -659,19 +657,19 @@ const res = await fetch("https://speech.eist.app/v1/audio/speech", {
     localStorage.setItem("nexus_history", JSON.stringify(historyByChar));
   }
 
-  // ====== SÍNTESIS DE VOZ (Éist Speech API con Diagnóstico o Voz del Navegador) ======
+  // ====== SÍNTESIS DE VOZ (Éist Speech API + Respaldo del Navegador) ======
   async function speakText(text) {
     speakingRing.classList.add("on");
-    setAvatarEmotion("talking"); // Fuerza siempre el video de hablar
+    setAvatarEmotion("talking");
 
-    const eistKey = localStorage.getItem("nexus_eist_key") || "";
-    const eistUrl = localStorage.getItem("nexus_eist_url") || "https://api.eist.app/v1/audio/speech";
-    const eistModel = localStorage.getItem("nexus_eist_model") || "tts-1";
-    const voiceId = currentChar === "elena"
+    const eistKey = (localStorage.getItem("nexus_eist_key") || "").trim();
+    const eistUrl = (localStorage.getItem("nexus_eist_url") || "https://speech.eist.app/v1/audio/speech").trim();
+    const eistModel = (localStorage.getItem("nexus_eist_model") || "eist-1").trim();
+    const voiceId = (currentChar === "elena"
       ? (localStorage.getItem("nexus_eist_voice_f") || CHARACTERS.elena.eistDefault)
-      : (localStorage.getItem("nexus_eist_voice_m") || CHARACTERS.daniel.eistDefault);
+      : (localStorage.getItem("nexus_eist_voice_m") || CHARACTERS.daniel.eistDefault)
+    ).trim();
 
-    // Detección simple de idioma para voz del navegador
     const looksEnglish = /\b(the|and|you|that|with|have|this|from|your|about|what|how|just)\b/i.test(text);
 
     if (eistKey) {
@@ -684,8 +682,9 @@ const res = await fetch("https://speech.eist.app/v1/audio/speech", {
           },
           body: JSON.stringify({
             model: eistModel,
+            input: text,
             voice: voiceId,
-            input: text
+            response_format: "mp3"
           })
         });
         if (res.ok) {
@@ -693,7 +692,7 @@ const res = await fetch("https://speech.eist.app/v1/audio/speech", {
           const audio = new Audio(URL.createObjectURL(blob));
           audio.onended = () => {
             speakingRing.classList.remove("on");
-            setAvatarEmotion("idle"); // Vuelve a escuchar al terminar
+            setAvatarEmotion("idle");
           };
           audio.onerror = () => {
             speakingRing.classList.remove("on");
@@ -733,7 +732,7 @@ const res = await fetch("https://speech.eist.app/v1/audio/speech", {
 
     utter.onend = () => {
       speakingRing.classList.remove("on");
-      setAvatarEmotion("idle"); // Vuelve a escuchar al terminar
+      setAvatarEmotion("idle");
     };
     utter.onerror = () => {
       speakingRing.classList.remove("on");
